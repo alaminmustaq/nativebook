@@ -49,7 +49,7 @@ export type Voucher = {
   id: number;
   voucher_no: string;
   voucher_date: string;
-  source: "receive" | "payment" | "transfer" | "entry" | "upload" | "reversal";
+  source: "receive" | "payment" | "transfer" | "entry" | "upload" | "reversal" | "purchase" | "purchase_payment" | "sales" | "customer_payment";
   outer_transaction_id?: string | null;
   status: "draft" | "verified" | "reversed";
   transaction_type: { id: number; code: number; name: string } | null;
@@ -147,6 +147,10 @@ export const SOURCE_LABEL: Record<string, string> = {
   entry: "Transaction Entry",
   upload: "Upload",
   reversal: "Reversal",
+  purchase: "Purchase",
+  purchase_payment: "Purchase Payment",
+  sales: "Sales",
+  customer_payment: "Customer Payment",
 };
 
 export const INSTRUMENTS = [

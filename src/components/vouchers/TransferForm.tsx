@@ -3,7 +3,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { AccountPicker } from "@/components/AccountPicker";
-import { Drawer, Field, SaveButton, Spinner, useToast } from "@/components/ui";
+import { DateInput, Drawer, Field, SaveButton, Spinner, useToast } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { cx } from "@/lib/format";
 import { useSession } from "@/lib/session";
@@ -41,8 +41,8 @@ export function TransferForm({ voucherId, onClose, onSaved }: { voucherId: numbe
     const parents = new Set(allowed.map((a) => a.parent_id));
     return posting.all.filter((a) => !a.is_posting && a.status === "active" && parents.has(a.id)).sort((a, b) => a.code.localeCompare(b.code));
   }, [allowed, posting.all]);
-  const under = (control: string, exclude: number | null) =>
-    (control ? allowed.filter((a) => String(a.parent_id) === control) : allowed).filter((a) => a.id !== exclude);
+  const under = (control: string, excludeAccountId: number | null) =>
+    (control ? allowed.filter((a) => String(a.parent_id) === control) : allowed).filter((a) => a.id !== excludeAccountId);
 
   useEffect(() => {
     if (!voucherId && transferTypes.length && !h.transaction_type_id) setH((x) => ({ ...x, transaction_type_id: String(transferTypes.find((t) => t.code === 18)?.id ?? transferTypes[0].id) }));
@@ -107,18 +107,20 @@ export function TransferForm({ voucherId, onClose, onSaved }: { voucherId: numbe
     }
   }
 
-  const sideBlock = (label: string, key: "debit" | "credit", side: Side, set: (s: Side) => void, other: number | null) => (
-    <fieldset className="rounded-md border border-gray-200 p-4">
+  const sideBlock = (label: string, key: "debit" | "credit", side: Side, set: (s: Side) => void, other: Side) => (
+    <fieldset className="rounded-md border border-gray-200 p-3.5">
       <legend className="px-1 text-sm font-semibold text-gray-900">{label}</legend>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="Control A/C" htmlFor={`${key}-ctl`} hint={fundTransfer ? "Cash and bank only" : "Optional: narrows the account list"}>
           <select id={`${key}-ctl`} className="input" value={side.control} onChange={(e) => set({ control: e.target.value, account_id: null })}>
             <option value="">{fundTransfer ? "All cash and bank accounts" : "All accounts"}</option>
-            {controls.map((c) => <option key={c.id} value={c.id}>{c.title} ({c.code})</option>)}
+            {controls.map((c) => (
+              <option key={c.id} value={c.id}>{c.title} ({c.code})</option>
+            ))}
           </select>
         </Field>
         <Field label={key === "debit" ? "Debit account" : "Credit account"} required error={errors[`${key}.account_id`]} htmlFor={`${key}-acc`}>
-          <AccountPicker id={`${key}-acc`} accounts={under(side.control, other)} value={side.account_id} onChange={(id) => set({ ...side, account_id: id })} invalid={!!errors[`${key}.account_id`]} />
+          <AccountPicker id={`${key}-acc`} accounts={under(side.control, other.account_id)} value={side.account_id} onChange={(id) => set({ ...side, account_id: id })} invalid={!!errors[`${key}.account_id`]} />
         </Field>
       </div>
     </fieldset>
@@ -129,7 +131,7 @@ export function TransferForm({ voucherId, onClose, onSaved }: { voucherId: numbe
       footer={<><button className="btn btn-secondary" onClick={onClose}>Cancel</button><SaveButton busy={busy} onClick={save} disabled={!loaded} /></>}>
       {!loaded || types.isLoading || posting.isLoading ? <Spinner /> : (
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save(); }}>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Field label="Office"><p className="py-2 text-sm">{me.offices.find((o) => o.id === me.office_id)?.name}</p></Field>
             <Field label="Transaction type" required error={errors.transaction_type_id} htmlFor="t-type" hint={fundTransfer ? "Both accounts must be cash or bank" : undefined}>
               <select id="t-type" className="input" value={h.transaction_type_id} onChange={(e) => setType(e.target.value)}>
@@ -137,16 +139,22 @@ export function TransferForm({ voucherId, onClose, onSaved }: { voucherId: numbe
               </select>
             </Field>
             <Field label="Txn. date" required error={errors.voucher_date} htmlFor="t-date">
-              <input id="t-date" type="date" className={cx("input", errors.voucher_date && "input-error")} value={h.voucher_date} onChange={(e) => setH({ ...h, voucher_date: e.target.value })} />
+              <DateInput id="t-date" className={cx(errors.voucher_date && "input-error")} value={h.voucher_date} onChange={(v) => setH({ ...h, voucher_date: v })} />
             </Field>
             <Field label="Voucher No"><p className="py-2 text-sm text-gray-600">{existing.data?.voucher_no ?? "Assigned when saved"}</p></Field>
             <Field label="Reference No." htmlFor="t-ref"><input id="t-ref" className="input" maxLength={200} value={h.reference} onChange={(e) => setH({ ...h, reference: e.target.value })} /></Field>
-            <Field label="Ref. date" htmlFor="t-rdate"><input id="t-rdate" type="date" className="input" value={h.reference_date} onChange={(e) => setH({ ...h, reference_date: e.target.value })} /></Field>
+            <Field label="Ref. date" htmlFor="t-rdate"><DateInput id="t-rdate" value={h.reference_date} onChange={(v) => setH({ ...h, reference_date: v })} /></Field>
           </div>
           {errors.lines && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{errors.lines}</p>}
-          {sideBlock("Debit (transfer to)", "debit", debit, setDebit, credit.account_id)}
-          {sideBlock("Credit (transfer from)", "credit", credit, setCredit, debit.account_id)}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,3fr)_minmax(0,1fr)]">
+          {sideBlock("Debit (transfer to)", "debit", debit, (next) => {
+            setDebit(next);
+            if (next.account_id !== null && credit.account_id === next.account_id) setCredit({ ...credit, account_id: null });
+          }, credit)}
+          {sideBlock("Credit (transfer from)", "credit", credit, (next) => {
+            setCredit(next);
+            if (next.account_id !== null && debit.account_id === next.account_id) setDebit({ ...debit, account_id: null });
+          }, debit)}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
             <Field label="Narration" required error={errors["debit.narration"]} htmlFor="t-nar" hint="Used on both the debit and the credit line">
               <input id="t-nar" className={cx("input", errors["debit.narration"] && "input-error")} maxLength={500} value={h.narration} onChange={(e) => setH({ ...h, narration: e.target.value })} />
             </Field>

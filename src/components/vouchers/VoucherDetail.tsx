@@ -3,7 +3,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Pencil, Printer, RotateCcw, Trash2, XCircle } from "lucide-react";
 import { useMemo, useState } from "react";
-import { ConfirmDialog, Drawer, ErrorBox, Field, Spinner, useToast } from "@/components/ui";
+import { ConfirmDialog, DateInput, Drawer, ErrorBox, Field, Spinner, useToast } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { formatDate, formatDateTime, formatNumber } from "@/lib/format";
 import { useAccounts } from "@/lib/queries";
@@ -62,19 +62,21 @@ export function VoucherDetail({ id, onClose, onEdit, onOpen }: { id: number; onC
 
   const debit = (v?.lines ?? []).reduce((s, l) => s + l.debit, 0);
   const credit = (v?.lines ?? []).reduce((s, l) => s + l.credit, 0);
+  const narration = v?.narration || v?.remarks || Array.from(new Set((v?.lines ?? []).map((l) => l.narration?.trim()).filter(Boolean))).join("; ");
   const can = v?.can;
   const hasOuterTransaction = Boolean(v?.outer_transaction_id);
 
   return (
     <Drawer open title={v ? `Voucher ${v.voucher_no}` : "Voucher"} onClose={onClose} size="lg"
-      footer={v && (
+      footer={(
         <>
-          <a className="btn btn-secondary mr-auto" href={`/print/voucher/${v.id}`} target="_blank" rel="noreferrer"><Printer size={15} /> Print</a>
-          {can?.delete && !hasOuterTransaction && <button className="btn btn-danger" onClick={() => setAction("delete")}><Trash2 size={15} /> Delete</button>}
-          {can?.edit && !hasOuterTransaction && <button className="btn btn-secondary" onClick={() => onEdit(v)}><Pencil size={15} /> Edit</button>}
-          {can?.reject && <button className="btn btn-danger" onClick={() => setAction("reject")}><XCircle size={15} /> Reject</button>}
-          {can?.verify && <button className="btn btn-primary" onClick={() => setAction("verify")}><CheckCircle2 size={15} /> Verify</button>}
-          {can?.reverse && <button className="btn btn-secondary" onClick={() => setAction("reverse")}><RotateCcw size={15} /> Reverse</button>}
+          {v && <a className="btn btn-secondary mr-auto" href={`/print/voucher/${v.id}`} target="_blank" rel="noreferrer"><Printer size={15} /> Print</a>}
+          <button type="button" className={v ? "btn btn-secondary" : "btn btn-secondary ml-auto"} onClick={onClose}>Cancel</button>
+          {v && can?.delete && !hasOuterTransaction && <button className="btn btn-danger" onClick={() => setAction("delete")}><Trash2 size={15} /> Delete</button>}
+          {v && can?.edit && !hasOuterTransaction && <button className="btn btn-secondary" onClick={() => onEdit(v)}><Pencil size={15} /> Edit</button>}
+          {v && can?.reject && <button className="btn btn-danger" onClick={() => setAction("reject")}><XCircle size={15} /> Reject</button>}
+          {v && can?.verify && <button className="btn btn-primary" onClick={() => setAction("verify")}><CheckCircle2 size={15} /> Verify</button>}
+          {v && can?.reverse && <button className="btn btn-secondary" onClick={() => setAction("reverse")}><RotateCcw size={15} /> Reverse</button>}
         </>
       )}>
       {q.isLoading ? <Spinner /> : q.error ? <ErrorBox error={q.error} /> : v && (
@@ -104,7 +106,7 @@ export function VoucherDetail({ id, onClose, onEdit, onOpen }: { id: number; onC
             {v.ref_advice_no && <Item label="Ref. advice no" value={v.ref_advice_no} />}
             {v.reference && <Item label="Reference" value={`${v.reference}${v.reference_date ? `, ${formatDate(v.reference_date, p)}` : ""}`} />}
             {v.batch_no && <Item label="Batch no" value={v.batch_no} />}
-            {(v.narration || v.remarks) && <div className="col-span-2 sm:col-span-3"><Item label="Narration" value={v.narration || v.remarks} /></div>}
+            {narration && <div className="col-span-2 sm:col-span-3"><Item label="Narration" value={narration} /></div>}
           </dl>
 
           <div className="overflow-x-auto rounded-md border border-gray-200">
@@ -117,7 +119,11 @@ export function VoucherDetail({ id, onClose, onEdit, onOpen }: { id: number; onC
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {(v.lines ?? []).map((l) => {
+                {[...(v.lines ?? [])].sort((a, b) => {
+                  const aRank = a.debit > 0 && a.credit <= 0 ? 0 : a.debit > 0 ? 1 : 2;
+                  const bRank = b.debit > 0 && b.credit <= 0 ? 0 : b.debit > 0 ? 1 : 2;
+                  return aRank - bRank || (a.line_no ?? 0) - (b.line_no ?? 0);
+                }).map((l) => {
                   const fullAcc = l.account ? accountById.get(l.account.id) : undefined;
                   const parentAcc = fullAcc?.parent_id ? accountById.get(fullAcc.parent_id) : undefined;
                   return (
@@ -185,7 +191,7 @@ export function VoucherDetail({ id, onClose, onEdit, onOpen }: { id: number; onC
             {action === "reverse" && (
               <>
                 <p>A new voucher with debits and credits swapped will be created and verified at once. The original stays for the record.</p>
-                <Field label="Reversal date" required htmlFor="rev-date"><input id="rev-date" type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+                <Field label="Reversal date" required htmlFor="rev-date"><DateInput id="rev-date" value={date} onChange={setDate} /></Field>
                 <Field label="Reason" required htmlFor="rev-reason"><input id="rev-reason" className="input" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
               </>
             )}

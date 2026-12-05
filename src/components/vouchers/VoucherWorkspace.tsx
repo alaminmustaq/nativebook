@@ -4,7 +4,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Download, Plus, Search } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { ErrorBox, PageHeader, Spinner } from "@/components/ui";
+import { DateInput, ErrorBox, PageHeader, Spinner } from "@/components/ui";
 import { api } from "@/lib/api";
 import { downloadCsv } from "@/lib/csv";
 import { formatDate, formatNumber } from "@/lib/format";
@@ -20,7 +20,7 @@ import { VoucherStatus } from "./VoucherStatus";
 type Kind = "receive" | "payment" | "transfer" | "entry";
 type Editing = { kind: Kind; id: number | null } | null;
 
-const formFor = (source: Voucher["source"]): Kind => (source === "upload" || source === "reversal" ? "entry" : source);
+const formFor = (source: Voucher["source"]): Kind => (source === "receive" || source === "payment" || source === "transfer" ? source : "entry");
 
 /**
  * The list screen for one voucher module: filters, status, paging, CSV export,
@@ -34,9 +34,10 @@ export function VoucherWorkspace({ kind, sources, title, description, newLabel }
   const types = useTypes();
   const accounts = useAccounts();
   const accountById = useMemo(() => new Map((accounts.data ?? []).map((a) => [a.id, a])), [accounts.data]);
-  const [filters, setFilters] = useState({ status: "", from: "", to: "", transaction_type_id: "", search: "", office_id: "all" });
+  const [filters, setFilters] = useState({ source: "", status: "", from: "", to: "", transaction_type_id: "", search: "", office_id: "all" });
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState<number | "all">(25);
   const [editing, setEditing] = useState<Editing>(null);
   const [viewing, setViewing] = useState<number | null>(null);
 
@@ -52,7 +53,7 @@ export function VoucherWorkspace({ kind, sources, title, description, newLabel }
     return () => clearTimeout(t);
   }, [search]);
 
-  const query = { source: sources.join(","), ...filters, page, per_page: 25 };
+  const query = { ...filters, source: sources.length ? sources.join(",") : filters.source, page, per_page: perPage };
   const list = useQuery({
     queryKey: ["vouchers", query],
     queryFn: () => api<Page<Voucher>>("/vouchers", { query }),
@@ -89,10 +90,10 @@ export function VoucherWorkspace({ kind, sources, title, description, newLabel }
   }
 
   async function exportCsv() {
-    const all = await api<Page<Voucher>>("/vouchers", { query: { ...query, page: 1, per_page: 200 } });
+    const all = await api<Page<Voucher>>("/vouchers", { query: { ...query, page: 1, per_page: "all" } });
     downloadCsv(`${title.toLowerCase().replace(/\s+/g, "-")}`,
       ["Voucher No", "Date", "Source", "Type", "Transaction", "Payee", "Debit account", "Credit account", "Amount", "Deduction", "Net", "Status", "Prepared by", "Verified by", "Narration"],
-      all.data.map((v) => [v.voucher_no, v.voucher_date, SOURCE_LABEL[v.source], v.transaction_type?.name, v.transaction_definition?.name, v.payee?.name,
+      all.data.map((v) => [v.voucher_no, v.voucher_date, SOURCE_LABEL[v.source] ?? v.source, v.transaction_type?.name, v.transaction_definition?.name, v.payee?.name,
       v.debit_account?.title, v.credit_account?.title, v.total_amount, v.total_deduction, v.net_amount,
       v.status === "draft" && v.rejection_reason ? "rejected" : v.status, v.created_by?.name, v.verified_by?.name, v.narration ?? v.remarks]));
   }
@@ -110,6 +111,12 @@ export function VoucherWorkspace({ kind, sources, title, description, newLabel }
           <Search size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
           <input className="input pl-8" placeholder="Search voucher no, narration..." value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search" />
         </div>
+        {sources.length === 0 && (
+          <select className="input w-40 shrink-0" value={filters.source} onChange={(e) => set({ source: e.target.value })} aria-label="Source">
+            <option value="">All sources</option>
+            {Object.entries(SOURCE_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        )}
         <select className="input w-36 shrink-0" value={filters.status} onChange={(e) => set({ status: e.target.value })} aria-label="Status">
           <option value="">All statuses</option>
           <option value="draft">Draft</option>
@@ -121,8 +128,8 @@ export function VoucherWorkspace({ kind, sources, title, description, newLabel }
           <option value="">All types</option>
           {moduleTypes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select>
-        <input type="date" className="input w-36 shrink-0" value={filters.from} onChange={(e) => set({ from: e.target.value })} aria-label="Date from" title="Date from" />
-        <input type="date" className="input w-36 shrink-0" value={filters.to} onChange={(e) => set({ to: e.target.value })} aria-label="Date to" title="Date to" />
+        <DateInput wrapperClassName="w-36 shrink-0" value={filters.from} onChange={(v) => set({ from: v })} aria-label="Date from" title="Date from" />
+        <DateInput wrapperClassName="w-36 shrink-0" value={filters.to} onChange={(v) => set({ to: v })} aria-label="Date to" title="Date to" />
         {me.offices.length > 1 && (
           <select className="input w-52 shrink-0" value={filters.office_id} onChange={(e) => set({ office_id: e.target.value })} aria-label="Office">
             <option value="all">All offices</option>
@@ -154,7 +161,7 @@ export function VoucherWorkspace({ kind, sources, title, description, newLabel }
                   <tr key={v.id} className="cursor-pointer hover:bg-gray-50" onClick={() => setViewing(v.id)}>
                     <td className="font-medium text-brand-800 tabular">{v.voucher_no}</td>
                     <td className="whitespace-nowrap">{formatDate(v.voucher_date, p)}</td>
-                    {kind === "entry" && <td>{SOURCE_LABEL[v.source]}</td>}
+                    {kind === "entry" && <td>{SOURCE_LABEL[v.source] ?? v.source}</td>}
                     <td>{v.transaction_type?.name}</td>
                     {!isMoney && (
                       <>
@@ -170,12 +177,30 @@ export function VoucherWorkspace({ kind, sources, title, description, newLabel }
               </tbody>
             </table>
           </div>
-          {list.data.last_page > 1 && (
-            <div className="flex items-center justify-between border-t border-gray-200 px-4 py-2.5 text-sm text-gray-600">
+          {list.data.total > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 px-4 py-2.5 text-sm text-gray-600">
               <span>{list.data.total} vouchers. Page {list.data.current_page} of {list.data.last_page}</span>
-              <span className="flex gap-2">
-                <button className="btn btn-secondary py-1" disabled={page <= 1} onClick={() => setPage((x) => x - 1)}>Previous</button>
-                <button className="btn btn-secondary py-1" disabled={page >= list.data.last_page} onClick={() => setPage((x) => x + 1)}>Next</button>
+              <span className="flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-1.5 text-xs text-gray-600">
+                  Rows per page
+                  <select
+                    className="input h-7 w-20 py-0 text-xs"
+                    value={perPage}
+                    onChange={(e) => {
+                      setPerPage(e.target.value === "all" ? "all" : Number(e.target.value));
+                      setPage(1);
+                    }}
+                  >
+                    {[10, 25, 50, 100].map((n) => <option key={n} value={n}>{n}</option>)}
+                    <option value="all">All</option>
+                  </select>
+                </label>
+                {list.data.last_page > 1 && (
+                  <>
+                    <button className="btn btn-secondary py-1" disabled={page <= 1} onClick={() => setPage((x) => x - 1)}>Previous</button>
+                    <button className="btn btn-secondary py-1" disabled={page >= list.data.last_page} onClick={() => setPage((x) => x + 1)}>Next</button>
+                  </>
+                )}
               </span>
             </div>
           )}

@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { AccountPicker } from "@/components/AccountPicker";
-import { Drawer, ErrorBox, Field, SaveButton, Spinner, useToast } from "@/components/ui";
+import { DateInput, Drawer, ErrorBox, Field, SaveButton, Spinner, useToast } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { cx, formatNumber } from "@/lib/format";
 import { useSession } from "@/lib/session";
@@ -102,11 +102,10 @@ export function ReceivePaymentForm({ module, voucherId, onClose, onSaved }: { mo
     return [] as number[];
   }, [definition]);
   const lineAccounts = usePostingAccounts(lineIds.length ? lineIds : null);
-  const isCashBank = (a: { code: string }) => a.code.startsWith("1-1-10-") || a.code.startsWith("1-1-11-");
-  const filteredLineAccounts = useMemo(() => {
-    if (!isReceive) return lineAccounts.accounts;
-    return lineAccounts.accounts.filter((a) => !isCashBank(a));
-  }, [isReceive, lineAccounts.accounts]);
+  const filteredLineAccounts = useMemo(
+    () => (h.header_account_id !== null ? lineAccounts.accounts.filter((a) => a.id !== h.header_account_id) : lineAccounts.accounts),
+    [lineAccounts.accounts, h.header_account_id],
+  );
   const allPosting = usePostingAccounts(null);
   const payees = usePayees(h.payee_type || null);
 
@@ -177,12 +176,13 @@ export function ReceivePaymentForm({ module, voucherId, onClose, onSaved }: { mo
       {!loaded || definitions.isLoading || types.isLoading ? <Spinner /> : (
         <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); save(); }}>
           {existing.data?.rejection_reason && <ErrorBox error={new Error(`Rejected: ${existing.data.rejection_reason}`)} />}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:grid-cols-6">
             <Field label="Office"><p className="py-2 text-sm">{me.offices.find((o) => o.id === me.office_id)?.name}</p></Field>
-            <Field label="Txn. date" required error={errors.voucher_date} htmlFor="v-date">
-              <input id="v-date" type="date" className={cx("input", errors.voucher_date && "input-error")} value={h.voucher_date} onChange={(e) => setH({ ...h, voucher_date: e.target.value })} />
-            </Field>
             <Field label="Voucher No"><p className="py-2 text-sm text-gray-600">{existing.data?.voucher_no ?? "Assigned when saved"}</p></Field>
+            <Field label="Txn. date" required error={errors.voucher_date} htmlFor="v-date">
+              <DateInput id="v-date" className={cx(errors.voucher_date && "input-error")} value={h.voucher_date} onChange={(v) => setH({ ...h, voucher_date: v })} />
+            </Field>
+
 
             {/* <Field label="Transaction" required error={errors.transaction_definition_id} htmlFor="v-def">
               <select id="v-def" className={cx("input", errors.transaction_definition_id && "input-error")} value={h.transaction_definition_id} onChange={(e) => {
@@ -199,10 +199,17 @@ export function ReceivePaymentForm({ module, voucherId, onClose, onSaved }: { mo
                 {allowedTypes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
               </select>
             </Field>
-            <Field label={headerLabel} required error={errors.header_account_id} htmlFor="v-head">
-              <AccountPicker id="v-head" accounts={headerAccounts.accounts} value={h.header_account_id} onChange={(id) => setH({ ...h, header_account_id: id })} disabled={!type} invalid={!!errors.header_account_id} placeholder={type ? "Choose account" : "Choose a transaction type first"} />
-            </Field>
-            {/* 
+            <div className="sm:col-span-2">
+              <Field label={headerLabel} required error={errors.header_account_id} htmlFor="v-head">
+                <AccountPicker id="v-head" accounts={headerAccounts.accounts} value={h.header_account_id} onChange={(id) => {
+                  setH({ ...h, header_account_id: id });
+                  if (id !== null) {
+                    setLines((ls) => ls.map((l) => (l.account_id === id ? { ...l, account_id: null } : l)));
+                  }
+                }} disabled={!type} invalid={!!errors.header_account_id} placeholder={type ? "Choose account" : "Choose a transaction type first"} />
+              </Field>
+            </div>
+            {/*
             <Field label={isReceive ? "Receive from" : "Payee type"} error={errors.payee_type} htmlFor="v-ptype">
               <select id="v-ptype" className="input" value={h.payee_type} onChange={(e) => setH({ ...h, payee_type: e.target.value, payee_id: "" })}>
                 <option value="">None</option>
@@ -236,7 +243,7 @@ export function ReceivePaymentForm({ module, voucherId, onClose, onSaved }: { mo
                 )}
                 {can("vouchers.instrument_date") && (
                   <Field label="Instrument date" error={errors.instrument_date} htmlFor="v-idate">
-                    <input id="v-idate" type="date" className="input" value={h.instrument_date} onChange={(e) => setH({ ...h, instrument_date: e.target.value })} />
+                    <DateInput id="v-idate" value={h.instrument_date} onChange={(v) => setH({ ...h, instrument_date: v })} />
                   </Field>
                 )}
               </>
@@ -244,7 +251,7 @@ export function ReceivePaymentForm({ module, voucherId, onClose, onSaved }: { mo
             {/* <Field label="Ref. Advice No." htmlFor="v-ref">
               <input id="v-ref" className="input" maxLength={50} value={h.ref_advice_no} onChange={(e) => setH({ ...h, ref_advice_no: e.target.value })} />
             </Field> */}
-            <div className="sm:col-span-1">
+            <div className={type?.show_instrument ? "sm:col-span-3" : "sm:col-span-3 lg:col-span-6"}>
               <Field label="Narration" htmlFor="v-rem">
                 <input id="v-rem" className="input" maxLength={1000} value={h.narration} onChange={(e) => setH({ ...h, narration: e.target.value, remarks: e.target.value })} />
               </Field>
@@ -261,11 +268,14 @@ export function ReceivePaymentForm({ module, voucherId, onClose, onSaved }: { mo
                   {/* <th className="min-w-44">Particulars *</th> */}
                   <th className="w-36 text-right">Amount ({lineSide}) *</th><th className="w-36">Cost center</th><th className="w-10" /></tr></thead>
                 <tbody className="divide-y divide-gray-100">
-                  {lines.map((l, i) => (
+                  {lines.map((l, i) => {
+                    const otherLineIds = new Set(lines.filter((x) => x.key !== l.key && x.account_id != null).map((x) => x.account_id as number));
+                    const rowAccounts = otherLineIds.size ? filteredLineAccounts.filter((a) => a.id === l.account_id || !otherLineIds.has(a.id)) : filteredLineAccounts;
+                    return (
                     <tr key={l.key} className="align-top">
                       <td><input className="input py-1.5" maxLength={30} value={l.bill_voucher_no} onChange={(e) => setLine(l.key, { bill_voucher_no: e.target.value })} aria-label="Bill voucher no" /></td>
                       <td>
-                        <AccountPicker compact accounts={filteredLineAccounts} value={l.account_id} onChange={(id) => setLine(l.key, { account_id: id })} invalid={!!errors[`lines.${i}.account_id`]} />
+                        <AccountPicker compact accounts={rowAccounts} value={l.account_id} onChange={(id) => setLine(l.key, { account_id: id })} invalid={!!errors[`lines.${i}.account_id`]} />
                         {errors[`lines.${i}.account_id`] && <p className="mt-0.5 text-xs text-red-600">{errors[`lines.${i}.account_id`]}</p>}
                       </td>
                       {/* <td>
@@ -285,7 +295,8 @@ export function ReceivePaymentForm({ module, voucherId, onClose, onSaved }: { mo
                       </td>
                       <td><button type="button" className="btn btn-ghost p-1.5" onClick={() => setLines((ls) => (ls.length > 1 ? ls.filter((x) => x.key !== l.key) : [newLine()]))} aria-label="Remove row"><Trash2 size={15} /></button></td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
                 <tfoot>
                   <tr className="bg-gray-50">

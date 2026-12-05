@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { AccountPicker } from "@/components/AccountPicker";
-import { Drawer, Field, SaveButton, Spinner, useToast } from "@/components/ui";
+import { DateInput, Drawer, Field, SaveButton, Spinner, useToast } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { cx, formatNumber } from "@/lib/format";
 import { useSession } from "@/lib/session";
@@ -88,10 +88,10 @@ export function EntryForm({ voucherId, onClose, onSaved }: { voucherId: number |
       </>}>
       {!loaded || types.isLoading ? <Spinner /> : (
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (balanced) save(); }}>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Field label="Office"><p className="py-2 text-sm">{me.offices.find((o) => o.id === me.office_id)?.name}</p></Field>
             <Field label="Voucher date" required error={errors.voucher_date} htmlFor="e-date">
-              <input id="e-date" type="date" className={cx("input", errors.voucher_date && "input-error")} value={h.voucher_date} onChange={(e) => setH({ ...h, voucher_date: e.target.value })} />
+              <DateInput id="e-date" className={cx(errors.voucher_date && "input-error")} value={h.voucher_date} onChange={(v) => setH({ ...h, voucher_date: v })} />
             </Field>
             <Field label="Transaction type" required error={errors.transaction_type_id} htmlFor="e-type">
               <select id="e-type" className="input" value={h.transaction_type_id} onChange={(e) => setH({ ...h, transaction_type_id: e.target.value })}>
@@ -100,22 +100,24 @@ export function EntryForm({ voucherId, onClose, onSaved }: { voucherId: number |
             </Field>
             <Field label="Voucher No"><p className="py-2 text-sm text-gray-600">{existing.data?.voucher_no ?? "Assigned when saved"}</p></Field>
             <Field label="Batch No" htmlFor="e-batch"><input id="e-batch" className="input" maxLength={20} value={h.batch_no} onChange={(e) => setH({ ...h, batch_no: e.target.value })} /></Field>
-            <Field label="Reference" htmlFor="e-ref"><input id="e-ref" className="input" maxLength={200} value={h.reference} onChange={(e) => setH({ ...h, reference: e.target.value })} /></Field>
-            <Field label="Reference date" htmlFor="e-rdate"><input id="e-rdate" type="date" className="input" value={h.reference_date} onChange={(e) => setH({ ...h, reference_date: e.target.value })} /></Field>
+            <div className="sm:col-span-2">
+              <Field label="Reference" htmlFor="e-ref"><input id="e-ref" className="input" maxLength={200} value={h.reference} onChange={(e) => setH({ ...h, reference: e.target.value })} /></Field>
+            </div>
+            <Field label="Reference date" htmlFor="e-rdate"><DateInput id="e-rdate" value={h.reference_date} onChange={(v) => setH({ ...h, reference_date: v })} /></Field>
           </div>
           {errors.lines && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{errors.lines}</p>}
-          <div className="flex justify-end">
-            <button type="button" className="btn btn-secondary py-1" onClick={() => setLines((l) => [...l, newLine()])}><Plus size={15} /> Add row</button>
-          </div>
           <div className="overflow-x-auto rounded-md border border-gray-200">
             <table className="table-base">
               <thead><tr><th className="w-10">SL</th><th className="min-w-64">GL A/C *</th><th className="min-w-44">Narration *</th><th className="w-28">Cheque No</th><th className="w-36">Cheque date</th><th className="w-32 text-right">Debit</th><th className="w-32 text-right">Credit</th><th className="w-10" /></tr></thead>
               <tbody className="divide-y divide-gray-100">
-                {lines.map((l, i) => (
+                {lines.map((l, i) => {
+                  const otherLineIds = new Set(lines.filter((x) => x.key !== l.key && x.account_id != null).map((x) => x.account_id as number));
+                  const rowAccounts = otherLineIds.size ? posting.accounts.filter((a) => a.id === l.account_id || !otherLineIds.has(a.id)) : posting.accounts;
+                  return (
                   <tr key={l.key} className="align-top">
                     <td className="pt-3 text-gray-500">{i + 1}</td>
                     <td>
-                      <AccountPicker compact accounts={posting.accounts} value={l.account_id} onChange={(id) => set(l.key, { account_id: id })} invalid={!!errors[`lines.${i}.account_id`]} />
+                      <AccountPicker compact accounts={rowAccounts} value={l.account_id} onChange={(id) => set(l.key, { account_id: id })} invalid={!!errors[`lines.${i}.account_id`]} />
                       {errors[`lines.${i}.account_id`] && <p className="mt-0.5 text-xs text-red-600">{errors[`lines.${i}.account_id`]}</p>}
                     </td>
                     <td>
@@ -124,7 +126,7 @@ export function EntryForm({ voucherId, onClose, onSaved }: { voucherId: number |
                         onFocus={() => { if (!l.narration && i > 0 && lines[i - 1].narration) set(l.key, { narration: lines[i - 1].narration }); }} />
                     </td>
                     <td><input className="input py-1.5" maxLength={50} value={l.cheque_no} onChange={(e) => set(l.key, { cheque_no: e.target.value })} aria-label="Cheque no" /></td>
-                    <td><input type="date" className="input py-1.5" value={l.cheque_date} onChange={(e) => set(l.key, { cheque_date: e.target.value })} aria-label="Cheque date" /></td>
+                    <td><DateInput wrapperClassName="w-36" className="py-1.5" value={l.cheque_date} onChange={(v) => set(l.key, { cheque_date: v })} aria-label="Cheque date" /></td>
                     <td>
                       <input className={cx("input py-1.5 text-right tabular", errors[`lines.${i}.debit`] && "input-error")} inputMode="decimal" value={l.debit} aria-label="Debit"
                         onChange={(e) => set(l.key, { debit: e.target.value, credit: e.target.value ? "" : l.credit })} />
@@ -137,7 +139,8 @@ export function EntryForm({ voucherId, onClose, onSaved }: { voucherId: number |
                     </td>
                     <td><button type="button" className="btn btn-ghost p-1.5" onClick={() => setLines((ls) => (ls.length > 2 ? ls.filter((x) => x.key !== l.key) : ls))} aria-label="Remove row"><Trash2 size={15} /></button></td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
               <tfoot>
                 <tr className="bg-gray-50 font-semibold">
@@ -148,6 +151,9 @@ export function EntryForm({ voucherId, onClose, onSaved }: { voucherId: number |
                 </tr>
               </tfoot>
             </table>
+          </div>
+          <div className="mt-2 flex justify-start">
+            <button type="button" className="btn btn-secondary py-1" onClick={() => setLines((l) => [...l, newLine()])}><Plus size={15} /> Add row</button>
           </div>
           <button type="submit" className="hidden" />
         </form>

@@ -7,7 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   BookOpen, Building2, ChevronDown, CircleHelp, FileBarChart, FileSpreadsheet, FolderTree, Gauge, KeyRound, LayoutGrid, LogOut,
   Menu, Scale, Shield, TrendingUp, Users, CalendarRange, History, SlidersHorizontal, ArrowDownToLine, ArrowUpFromLine,
-  ArrowLeftRight, FilePlus2, Upload, Contact, Landmark, Database, Layers, Wallet,
+  ArrowLeftRight, Upload, Landmark, Database, Layers,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { cx } from "@/lib/format";
@@ -27,30 +27,30 @@ export const NAV: NavGroup[] = [
       { label: "Operation Admin", href: "/operations", icon: LayoutGrid },
       { label: "Chart of Accounts", href: "/accounts", icon: FolderTree, permission: "accounts.view" },
       { label: "Opening Balance", href: "/opening-balances", icon: Scale, permission: "opening_balances.view" },
-      { label: "All Transactions", href: "/transactions/all", icon: History, permission: "vouchers.view" },
       { label: "Receive Transaction", href: "/transactions/receive", icon: ArrowDownToLine, permission: "vouchers.view" },
       { label: "Payment Transaction", href: "/transactions/payment", icon: ArrowUpFromLine, permission: "vouchers.view" },
       { label: "Transfer Transaction", href: "/transactions/transfer", icon: ArrowLeftRight, permission: "vouchers.view" },
-      { label: "Transaction Entry", href: "/transactions/vouchers", icon: FilePlus2, permission: "vouchers.view" },
+      // { label: "Transaction Entry", href: "/transactions/vouchers", icon: FilePlus2, permission: "vouchers.view" },
+      { label: "All Transactions", href: "/transactions/all", icon: History, permission: "vouchers.view" },
       { label: "Transaction Data Upload", href: "/transactions/upload", icon: Upload, permission: "imports.manage" },
-      { label: "Customer and Supplier Ledgers", href: "/ledgers", icon: Contact, permission: "reports.view" },
+      // { label: "Customer and Supplier Ledgers", href: "/ledgers", icon: Contact, permission: "reports.view" },
     ],
   },
   {
     label: "Reports",
     items: [
       { label: "Report Admin", href: "/reports", icon: FileBarChart, permission: "reports.view" },
-      { label: "Trial Balance (Posting Heads)", href: "/reports?report=trial-balance-posting", icon: FileSpreadsheet, permission: "reports.view" },
-      { label: "Trial Balance (Group Heads)", href: "/reports?report=trial-balance-group", icon: Layers, permission: "reports.view" },
-      { label: "Profit & Loss Statement", href: "/reports?report=profit-loss", icon: TrendingUp, permission: "reports.view" },
+      { label: "Trial Balance (Posting)", href: "/reports?report=trial-balance-posting", icon: FileSpreadsheet, permission: "reports.view" },
+      { label: "Trial Balance (Group)", href: "/reports?report=trial-balance-group", icon: Layers, permission: "reports.view" },
+      { label: "Profit & Loss", href: "/reports?report=profit-loss", icon: TrendingUp, permission: "reports.view" },
       { label: "Balance Sheet", href: "/reports?report=balance-sheet", icon: Scale, permission: "reports.view" },
-      { label: "General Ledger Report", href: "/reports?report=general-ledger", icon: BookOpen, permission: "reports.view" },
-      { label: "Customer / Supplier Ledger", href: "/reports?report=party-ledger", icon: Contact, permission: "reports.view" },
-      { label: "Customer / Supplier Balances", href: "/reports?report=party-balances", icon: Wallet, permission: "reports.view" },
-      { label: "Receivable/Receive Txn. Voucher", href: "/reports?report=receive-voucher", icon: ArrowDownToLine, permission: "reports.view" },
-      { label: "Payable/Payment Txn. Voucher", href: "/reports?report=payment-voucher", icon: ArrowUpFromLine, permission: "reports.view" },
-      { label: "Transfer Transaction Voucher", href: "/reports?report=transfer-voucher", icon: ArrowLeftRight, permission: "reports.view" },
-      { label: "Chart of Accounts Report", href: "/reports?report=chart-of-accounts", icon: FolderTree, permission: "reports.view" },
+      { label: "General Ledger", href: "/reports?report=general-ledger", icon: BookOpen, permission: "reports.view" },
+      // { label: "Customer / Supplier Ledger", href: "/reports?report=party-ledger", icon: Contact, permission: "reports.view" },
+      // { label: "Customer / Supplier Balances", href: "/reports?report=party-balances", icon: Wallet, permission: "reports.view" },
+      { label: "Receive Voucher", href: "/reports?report=receive-voucher", icon: ArrowDownToLine, permission: "reports.view" },
+      { label: "Payment Voucher", href: "/reports?report=payment-voucher", icon: ArrowUpFromLine, permission: "reports.view" },
+      { label: "Transfer Voucher", href: "/reports?report=transfer-voucher", icon: ArrowLeftRight, permission: "reports.view" },
+      { label: "Chart of Accounts", href: "/reports?report=chart-of-accounts", icon: FolderTree, permission: "reports.view" },
     ],
   },
   {
@@ -107,6 +107,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const toast = useToast();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [openGroup, setOpenGroup] = useState<string | null>(() => {
+    const active = nav.find((g) => g.label && g.items.some((i) => isNavItemActive(i.href, pathname, reportParam)));
+    return active?.label ?? "Operations";
+  });
   const [menu, setMenu] = useState<"user" | "help" | null>(null);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const branding = me.branding;
@@ -116,6 +120,12 @@ export function AppShell({ children }: { children: ReactNode }) {
     document.title = `${current?.label ?? "Home"} | ${branding.app_name}`;
   }, [current, branding.app_name]);
   useEffect(() => setMobileOpen(false), [pathname, reportParam]);
+  useEffect(() => {
+    const active = nav.find((g) => g.label && g.items.some((i) => isNavItemActive(i.href, pathname, reportParam)));
+    if (active) {
+      setOpenGroup(active.label);
+    }
+  }, [nav, pathname, reportParam]);
 
   async function signOut() {
     try {
@@ -146,51 +156,74 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   const sidebar = (
-    <nav className="flex h-full flex-col gap-4 overflow-y-auto px-2 py-4" aria-label="Main">
-      {nav.map((group) => (
-        <div key={group.label || "home"}>
-          {group.label && !collapsed && (
-            <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400">{group.label}</p>
-          )}
-          <ul className="space-y-0.5">
-            {group.items.map((item) => {
-              const Icon = item.icon;
-              const active = isNavItemActive(item.href, pathname, reportParam);
-              const content = (
-                <>
-                  <Icon size={17} className="shrink-0" />
-                  {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
-                  {!collapsed && item.later && <span className="badge bg-gray-100 text-[10px] text-gray-500">{item.later}</span>}
-                </>
-              );
-              return (
-                <li key={item.label}>
-                  {item.href ? (
-                    <Link
-                      href={item.href}
-                      title={collapsed ? item.label : undefined}
-                      className={cx(
-                        "flex items-center gap-2.5 rounded-md px-3 py-2 text-sm",
-                        active ? "bg-brand-50 font-semibold text-brand-800" : "text-gray-700 hover:bg-gray-100",
-                      )}
-                      aria-current={active ? "page" : undefined}
-                    >
-                      {content}
-                    </Link>
-                  ) : (
-                    <span
-                      className="flex cursor-not-allowed items-center gap-2.5 rounded-md px-3 py-2 text-sm text-gray-400"
-                      title={`${item.label}: coming in ${item.later}`}
-                    >
-                      {content}
-                    </span>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ))}
+    <nav className="flex h-full flex-col gap-3 overflow-y-auto px-2 py-4" aria-label="Main">
+      {nav.map((group) => {
+        const isOpen = !group.label || openGroup === group.label;
+        const expanded = collapsed || isOpen;
+        return (
+          <div key={group.label || "home"}>
+            {group.label && !collapsed && (
+              <button
+                type="button"
+                onClick={() => setOpenGroup((prev) => (prev === group.label ? null : group.label))}
+                className="flex w-full items-center justify-between rounded-md px-3 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500 transition-colors duration-200 hover:bg-gray-100 hover:text-gray-700"
+                aria-expanded={isOpen}
+              >
+                <span>{group.label}</span>
+                <ChevronDown size={14} className={cx("transition-transform duration-200", isOpen ? "rotate-0" : "-rotate-90")} />
+              </button>
+            )}
+            <div
+              className={cx(
+                "grid transition-[grid-template-rows,opacity] duration-200 ease-in-out",
+                expanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+              )}
+              aria-hidden={!expanded}
+            >
+              <div className="min-h-0 overflow-hidden">
+                <ul className={cx("space-y-0.5", group.label && !collapsed && "mt-1")}>
+                  {group.items.map((item) => {
+                    const Icon = item.icon;
+                    const active = isNavItemActive(item.href, pathname, reportParam);
+                    const content = (
+                      <>
+                        <Icon size={17} className="shrink-0" />
+                        {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
+                        {!collapsed && item.later && <span className="badge bg-gray-100 text-[10px] text-gray-500">{item.later}</span>}
+                      </>
+                    );
+                    return (
+                      <li key={item.href ?? item.label}>
+                        {item.href ? (
+                          <Link
+                            href={item.href}
+                            tabIndex={expanded ? undefined : -1}
+                            title={collapsed ? item.label : undefined}
+                            className={cx(
+                              "flex items-center gap-2.5 rounded-md px-3 py-2 text-sm transition-colors duration-150",
+                              active ? "bg-brand-50 font-semibold text-brand-800" : "text-gray-700 hover:bg-gray-100",
+                            )}
+                            aria-current={active ? "page" : undefined}
+                          >
+                            {content}
+                          </Link>
+                        ) : (
+                          <span
+                            className="flex cursor-not-allowed items-center gap-2.5 rounded-md px-3 py-2 text-sm text-gray-400"
+                            title={`${item.label}: coming in ${item.later}`}
+                          >
+                            {content}
+                          </span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            </div>
+          </div>
+        );
+      })}
     </nav>
   );
 
@@ -296,7 +329,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </header>
 
       <div className="flex flex-1">
-        <aside className={cx("hidden shrink-0 print:!hidden border-r border-gray-200 bg-white md:block", collapsed ? "w-16" : "w-64")}>
+        <aside className={cx("hidden shrink-0 print:!hidden border-r border-gray-200 bg-white transition-[width] duration-200 md:block", collapsed ? "w-16" : "w-64")}>
           <div className="sticky top-14 h-[calc(100vh-3.5rem)]">{sidebar}</div>
         </aside>
         {mobileOpen && (

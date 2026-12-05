@@ -1,6 +1,6 @@
 "use client";
 
-import { X, Loader2, CheckCircle2, AlertCircle, ChevronDown } from "lucide-react";
+import { X, Loader2, CheckCircle2, AlertCircle, ChevronDown, Calendar } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cx } from "@/lib/format";
 import { ApiError } from "@/lib/api";
@@ -53,7 +53,7 @@ export function Drawer({
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
-  size?: "sm" | "md" | "lg" | "xl";
+  size?: "sm" | "md" | "lg" | "xl" | "full";
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
@@ -77,7 +77,7 @@ export function Drawer({
   }, [open]);
 
   if (!open) return null;
-  const width = { sm: "max-w-md", md: "max-w-xl", lg: "max-w-3xl", xl: "max-w-6xl" }[size];
+  const width = { sm: "max-w-sm", md: "max-w-lg", lg: "max-w-2xl", xl: "max-w-5xl", full: "max-w-[96vw]" }[size];
   return (
     <div className="fixed inset-0 z-40 flex justify-end" role="dialog" aria-modal="true" aria-label={title}>
       <div className="absolute inset-0 bg-gray-900/30" onClick={onClose} />
@@ -248,184 +248,278 @@ export function MultiSelectDropdown<T extends { id: number | string; name: strin
   invalid,
   id,
   className,
-  searchable = true,
 }: {
   options: T[];
-  value: T["id"][];
-  onChange: (value: T["id"][]) => void;
+  value: Array<number | string>;
+  onChange: (next: Array<number | string>) => void;
   placeholder?: string;
   allLabel?: string;
   disabled?: boolean;
   invalid?: boolean;
   id?: string;
   className?: string;
-  searchable?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [search, setSearch] = useState("");
-  const containerRef = useRef<HTMLDivElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
-    const handleClick = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+    const onDown = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
         setOpen(false);
       }
     };
-    const handleKeyDown = (e: KeyboardEvent) => {
+    const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
     };
-    document.addEventListener("mousedown", handleClick);
-    document.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
     return () => {
-      document.removeEventListener("mousedown", handleClick);
-      document.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
     };
   }, [open]);
 
-  const toggle = (optionId: T["id"]) => {
-    if (value.includes(optionId)) {
-      onChange(value.filter((id) => id !== optionId));
+  const selectedSet = useMemo(() => new Set(value.map(String)), [value]);
+  const selectedNames = useMemo(
+    () => options.filter((o) => selectedSet.has(String(o.id))).map((o) => o.name),
+    [options, selectedSet],
+  );
+
+  const summary =
+    selectedNames.length === 0
+      ? placeholder
+      : options.length > 1 && selectedNames.length === options.length
+      ? `${allLabel} (${selectedNames.length})`
+      : selectedNames.length <= 2
+      ? selectedNames.join(", ")
+      : `${selectedNames.slice(0, 2).join(", ")} +${selectedNames.length - 2}`;
+
+  const toggle = (itemId: number | string) => {
+    const key = String(itemId);
+    if (selectedSet.has(key)) {
+      onChange(value.filter((v) => String(v) !== key));
     } else {
-      onChange([...value, optionId]);
+      onChange([...value, itemId]);
     }
   };
 
-  const selectAll = () => {
-    onChange(options.map((o) => o.id));
-  };
-
-  const clearAll = () => {
-    onChange([]);
-  };
-
-  const filteredOptions = useMemo(() => {
-    if (!search.trim()) return options;
-    const s = search.toLowerCase();
-    return options.filter((o) => o.name.toLowerCase().includes(s));
-  }, [options, search]);
-
-  const isAllSelected = options.length > 0 && options.every((o) => value.includes(o.id));
-
   return (
-    <div ref={containerRef} className={cx("relative", className)}>
+    <div ref={wrapRef} className={cx("relative", className)}>
       <button
         id={id}
         type="button"
         disabled={disabled}
-        onClick={() => setOpen((prev) => !prev)}
-        className={cx(
-          "input flex min-h-[38px] w-full items-center justify-between gap-2 py-1.5 text-left disabled:cursor-not-allowed disabled:bg-gray-50",
-          invalid && "input-error",
-        )}
         aria-haspopup="listbox"
         aria-expanded={open}
+        onClick={() => !disabled && setOpen((o) => !o)}
+        className={cx(
+          "input flex items-center justify-between gap-2 text-left",
+          invalid && "input-error",
+          disabled && "cursor-not-allowed opacity-70",
+        )}
       >
-        <div className="flex flex-1 flex-wrap items-center gap-1 overflow-hidden">
-          {value.length === 0 ? (
-            <span className="text-sm text-gray-400">{placeholder}</span>
-          ) : isAllSelected && options.length > 1 ? (
-            <span className="text-sm font-medium text-gray-800">
-              {allLabel} ({options.length})
-            </span>
-          ) : (
-            value.map((vId) => {
-              const opt = options.find((o) => o.id === vId);
-              if (!opt) return null;
-              return (
-                <span
-                  key={String(vId)}
-                  className="inline-flex items-center gap-1 rounded bg-brand-50 px-1.5 py-0.5 text-xs font-medium text-brand-800"
-                >
-                  {opt.name}
-                  {!disabled && (
-                    <span
-                      role="button"
-                      tabIndex={0}
-                      className="cursor-pointer hover:text-red-600"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggle(vId);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.stopPropagation();
-                          toggle(vId);
-                        }
-                      }}
-                      aria-label={`Remove ${opt.name}`}
-                    >
-                      <X size={12} />
-                    </span>
-                  )}
-                </span>
-              );
-            })
-          )}
-        </div>
-        <ChevronDown
-          size={16}
-          className={cx("shrink-0 text-gray-400 transition-transform", open && "rotate-180")}
-        />
+        <span className={cx("truncate", selectedNames.length === 0 && "text-gray-400")}>{summary}</span>
+        <ChevronDown size={15} className={cx("shrink-0 text-gray-400 transition-transform", open && "rotate-180")} />
       </button>
 
       {open && !disabled && (
-        <div className="absolute left-0 top-full z-30 mt-1 max-h-64 w-full min-w-[200px] overflow-y-auto rounded-md border border-gray-200 bg-white p-2 shadow-lg">
-          <div className="mb-2 flex items-center justify-between border-b border-gray-100 pb-1.5 text-xs">
-            <button
-              type="button"
-              className="font-medium text-brand-700 hover:underline"
-              onClick={selectAll}
-            >
-              Select all
-            </button>
-            <button
-              type="button"
-              className="text-gray-500 hover:underline"
-              onClick={clearAll}
-            >
-              Clear
-            </button>
-          </div>
-
-          {searchable && options.length > 5 && (
-            <div className="mb-2">
-              <input
-                type="text"
-                placeholder="Search..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="input py-1 text-xs"
-                onClick={(e) => e.stopPropagation()}
-              />
-            </div>
-          )}
-
-          <div className="space-y-0.5">
-            {filteredOptions.length === 0 ? (
-              <p className="px-2 py-1.5 text-xs text-gray-400">No options found</p>
-            ) : (
-              filteredOptions.map((o) => {
-                const checked = value.includes(o.id);
+        <div
+          role="listbox"
+          aria-multiselectable="true"
+          className="absolute left-0 right-0 z-30 mt-1 max-h-56 overflow-y-auto rounded-md border border-gray-200 bg-white py-1 shadow-lg"
+        >
+          {options.length === 0 ? (
+            <div className="px-3 py-2 text-xs text-gray-500">No options available</div>
+          ) : (
+            <>
+              <div className="flex items-center justify-between border-b border-gray-100 px-2.5 py-1 text-[11px] text-gray-500">
+                <button
+                  type="button"
+                  className="font-medium text-brand-700 hover:underline"
+                  onClick={() => onChange(options.map((o) => o.id))}
+                >
+                  Select all
+                </button>
+                <button
+                  type="button"
+                  className="text-gray-500 hover:underline"
+                  onClick={() => onChange([])}
+                >
+                  Clear
+                </button>
+              </div>
+              {options.map((o) => {
+                const checked = selectedSet.has(String(o.id));
                 return (
                   <label
                     key={String(o.id)}
-                    className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-gray-50"
+                    className={cx(
+                      "flex cursor-pointer items-center gap-2 px-3 py-1.5 text-sm hover:bg-gray-50",
+                      checked && "bg-brand-50/50 font-medium text-brand-900",
+                    )}
                   >
                     <input
                       type="checkbox"
-                      className="h-4 w-4 rounded border-gray-300 accent-brand-700"
+                      className="h-4 w-4 rounded border-gray-300 text-brand-700 accent-brand-700"
                       checked={checked}
                       onChange={() => toggle(o.id)}
                     />
-                    <span className="truncate text-gray-800">{o.name}</span>
+                    <span className="truncate">{o.name}</span>
                   </label>
                 );
-              })
-            )}
-          </div>
+              })}
+            </>
+          )}
         </div>
       )}
+    </div>
+  );
+}
+
+
+/* ---------- DateInput (dd/mm/yyyy) ---------- */
+function isoToDmy(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : "";
+}
+
+function dmyToIso(dmy: string): string | null {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(dmy.trim());
+  if (!m) return null;
+  const dd = Number(m[1]);
+  const mm = Number(m[2]);
+  const yyyy = Number(m[3]);
+  if (yyyy < 1900 || yyyy > 2100 || mm < 1 || mm > 12 || dd < 1 || dd > 31) return null;
+  const dt = new Date(yyyy, mm - 1, dd);
+  if (dt.getFullYear() !== yyyy || dt.getMonth() !== mm - 1 || dt.getDate() !== dd) return null;
+  return `${m[3]}-${m[2]}-${m[1]}`;
+}
+
+export function DateInput({
+  value,
+  onChange,
+  id,
+  className,
+  wrapperClassName,
+  disabled,
+  placeholder = "dd/mm/yyyy",
+  "aria-label": ariaLabel,
+  title,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  id?: string;
+  className?: string;
+  wrapperClassName?: string;
+  disabled?: boolean;
+  placeholder?: string;
+  "aria-label"?: string;
+  title?: string;
+}) {
+  const pickerRef = useRef<HTMLInputElement>(null);
+  const [text, setText] = useState(() => isoToDmy(value));
+
+  useEffect(() => {
+    setText(isoToDmy(value));
+  }, [value]);
+
+  function handleTextChange(raw: string) {
+    const isoPaste = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw.trim());
+    if (isoPaste) {
+      setText(`${isoPaste[3]}/${isoPaste[2]}/${isoPaste[1]}`);
+      onChange(raw.trim());
+      return;
+    }
+
+    const digits = raw.replace(/\D/g, "").slice(0, 8);
+    let formatted = digits;
+    if (digits.length > 4) {
+      formatted = `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+    } else if (digits.length > 2) {
+      formatted = `${digits.slice(0, 2)}/${digits.slice(2)}`;
+    }
+    setText(formatted);
+
+    if (digits.length === 0) {
+      onChange("");
+    } else if (digits.length === 8) {
+      const iso = dmyToIso(formatted);
+      if (iso) onChange(iso);
+    }
+  }
+
+  function handleBlur() {
+    if (!text.trim()) {
+      if (value) onChange("");
+      setText("");
+      return;
+    }
+    const iso = dmyToIso(text);
+    if (iso) {
+      if (iso !== value) onChange(iso);
+      setText(isoToDmy(iso));
+    } else {
+      setText(isoToDmy(value));
+    }
+  }
+
+  function openPicker() {
+    const el = pickerRef.current;
+    if (!el || disabled) return;
+    if (typeof el.showPicker === "function") {
+      try {
+        el.showPicker();
+        return;
+      } catch {
+        // Fallback below
+      }
+    }
+    el.focus();
+    el.click();
+  }
+
+  return (
+    <div className={cx("relative", wrapperClassName ?? "w-full")}>
+      <input
+        id={id}
+        type="text"
+        inputMode="numeric"
+        maxLength={10}
+        disabled={disabled}
+        placeholder={placeholder}
+        aria-label={ariaLabel}
+        title={title}
+        value={text}
+        onChange={(e) => handleTextChange(e.target.value)}
+        onBlur={handleBlur}
+        className={cx("input pr-8 tabular", className)}
+      />
+      <input
+        ref={pickerRef}
+        type="date"
+        tabIndex={-1}
+        aria-hidden="true"
+        disabled={disabled}
+        value={/^\d{4}-\d{2}-\d{2}$/.test(value) ? value : ""}
+        onChange={(e) => {
+          const next = e.target.value;
+          setText(isoToDmy(next));
+          onChange(next);
+        }}
+        className="pointer-events-none absolute right-0 top-0 h-full w-8 opacity-0"
+      />
+      <button
+        type="button"
+        tabIndex={-1}
+        disabled={disabled}
+        aria-label="Open calendar"
+        title="Open calendar"
+        onClick={openPicker}
+        className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700 disabled:pointer-events-none disabled:opacity-40"
+      >
+        <Calendar size={14} />
+      </button>
     </div>
   );
 }

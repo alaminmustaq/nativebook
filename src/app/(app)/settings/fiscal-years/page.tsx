@@ -8,7 +8,7 @@ import { cx, formatDate } from "@/lib/format";
 import { useFiscalYears } from "@/lib/queries";
 import { useSession } from "@/lib/session";
 import type { FiscalYear } from "@/lib/types";
-import { Drawer, ErrorBox, Field, PageHeader, SaveButton, Spinner, StatusBadge, useToast } from "@/components/ui";
+import { DateInput, Drawer, ErrorBox, Field, PageHeader, SaveButton, Spinner, StatusBadge, useToast } from "@/components/ui";
 
 type Form = {
   id: number | null;
@@ -140,12 +140,12 @@ export default function FiscalYearsPage() {
         open={!!form}
         title={form?.id ? "Edit fiscal year" : "New fiscal year"}
         onClose={() => setForm(null)}
-        size="sm"
+        size="md"
         footer={<><button className="btn btn-secondary" onClick={() => setForm(null)}>Cancel</button><SaveButton busy={busy} onClick={save}>{form?.id ? "Save" : "Create"}</SaveButton></>}
       >
         {form && (
-          <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save(); }}>
-            <div className="grid grid-cols-2 gap-4">
+          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save(); }}>
+            <div className="grid grid-cols-2 gap-3">
               <Field label="Code" required error={errors.code} htmlFor="fy-code">
                 <input id="fy-code" className={cx("input", errors.code && "input-error")} maxLength={10} value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} />
               </Field>
@@ -153,10 +153,10 @@ export default function FiscalYearsPage() {
                 <input id="fy-label" className={cx("input", errors.label && "input-error")} maxLength={20} value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} />
               </Field>
               <Field label="Start date" required error={errors.start_date} htmlFor="fy-start">
-                <input id="fy-start" type="date" disabled={isClosedEdit} className={cx("input", errors.start_date && "input-error", isClosedEdit && "bg-gray-50 text-gray-500")} value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} />
+                <DateInput id="fy-start" disabled={isClosedEdit} className={cx(errors.start_date && "input-error", isClosedEdit && "bg-gray-50 text-gray-500")} value={form.start_date} onChange={(v) => setForm({ ...form, start_date: v })} />
               </Field>
               <Field label="End date" required error={errors.end_date} htmlFor="fy-end">
-                <input id="fy-end" type="date" disabled={isClosedEdit} className={cx("input", errors.end_date && "input-error", isClosedEdit && "bg-gray-50 text-gray-500")} value={form.end_date} onChange={(e) => setForm({ ...form, end_date: e.target.value })} />
+                <DateInput id="fy-end" disabled={isClosedEdit} className={cx(errors.end_date && "input-error", isClosedEdit && "bg-gray-50 text-gray-500")} value={form.end_date} onChange={(v) => setForm({ ...form, end_date: v })} />
               </Field>
             </div>
             {isClosedEdit && <p className="text-xs text-gray-500">Closed fiscal years cannot have their start or end dates changed.</p>}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Banknote, Building2, HandCoins, Landmark, Receipt, Wallet } from "lucide-react";
+import { Banknote, HandCoins, Landmark, Receipt, Wallet } from "lucide-react";
 import { api } from "@/lib/api";
 import Link from "next/link";
 import { formatAmount, formatDate, formatNumber } from "@/lib/format";
@@ -38,6 +38,8 @@ const ICONS: Record<string, React.ComponentType<{ size?: number; className?: str
   expense: Receipt,
 };
 
+const HIDDEN_CARD_KEYS = new Set(["cash_bank", "cash"]);
+
 export default function DashboardPage() {
   const { me, can } = useSession();
   const kpis = useQuery({ queryKey: ["kpis", me.office_id], queryFn: () => api<Kpis>("/dashboard/kpis"), enabled: can("dashboard.view") });
@@ -46,6 +48,8 @@ export default function DashboardPage() {
   if (!can("dashboard.view")) {
     return <PageHeader title={`Welcome, ${me.user.name}`} description="Use the menu on the left to get started." />;
   }
+
+  const visibleCards = (kpis.data?.cards ?? []).filter((card) => !HIDDEN_CARD_KEYS.has(card.key));
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -59,8 +63,8 @@ export default function DashboardPage() {
         <ErrorBox error={kpis.error} />
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
-            {kpis.data!.cards.map((card) => {
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            {visibleCards.map((card) => {
               const Icon = ICONS[card.key] ?? Banknote;
               return (
                 <div key={card.key} className="card flex items-start gap-4 p-5">

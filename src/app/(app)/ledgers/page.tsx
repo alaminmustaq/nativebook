@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Download, Printer } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { ErrorBox, PageHeader, Spinner } from "@/components/ui";
+import { DateInput, ErrorBox, PageHeader, Spinner } from "@/components/ui";
 import { api } from "@/lib/api";
 import { downloadCsv } from "@/lib/csv";
 import { cx, formatDate, formatNumber } from "@/lib/format";
@@ -67,8 +67,8 @@ export default function LedgersPage() {
                 onClick={() => { setType(k); setSelected(null); }}>{l}</button>
             ))}
           </div>
-          <label className="text-sm text-gray-700">From <input type="date" className="input inline-block w-auto" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-          <label className="text-sm text-gray-700">To <input type="date" className="input inline-block w-auto" value={asAt} onChange={(e) => setAsAt(e.target.value)} /></label>
+          <label className="inline-flex items-center gap-1.5 text-sm text-gray-700">From <DateInput wrapperClassName="w-36" value={from} onChange={setFrom} /></label>
+          <label className="inline-flex items-center gap-1.5 text-sm text-gray-700">To <DateInput wrapperClassName="w-36" value={asAt} onChange={setAsAt} /></label>
           <label className="flex items-center gap-2 pb-2 text-sm text-gray-700"><input type="checkbox" className="h-4 w-4 accent-brand-700" checked={drafts} onChange={(e) => setDrafts(e.target.checked)} /> Include drafts</label>
         </div>
       </div>
@@ -92,7 +92,7 @@ export default function LedgersPage() {
                     </tr>
                   ))}
                 </tbody>
-                <tfoot><tr className="bg-gray-50 font-semibold"><td>Total</td><td className="text-right tabular">{formatNumber(sign * total, p)}</td></tr></tfoot>
+                <tbody><tr className="bg-gray-50 font-semibold"><td>Total</td><td className="text-right tabular">{formatNumber(sign * total, p)}</td></tr></tbody>
               </table>
             </div>
           )}
@@ -130,7 +130,7 @@ export default function LedgersPage() {
                       </tr>
                     ))}
                   </tbody>
-                  <tfoot><tr className="bg-gray-50 font-semibold"><td colSpan={3}>Closing balance</td><td className="text-right tabular">{formatNumber(ledger.data.totals.debit, p)}</td><td className="text-right tabular">{formatNumber(ledger.data.totals.credit, p)}</td><td className="text-right tabular">{formatNumber(sign * ledger.data.closing, p)}</td></tr></tfoot>
+                  <tbody><tr className="bg-gray-50 font-semibold"><td colSpan={3}>Closing balance</td><td className="text-right tabular">{formatNumber(ledger.data.totals.debit, p)}</td><td className="text-right tabular">{formatNumber(ledger.data.totals.credit, p)}</td><td className="text-right tabular">{formatNumber(sign * ledger.data.closing, p)}</td></tr></tbody>
                 </table>
               </div>
               <p className="mt-2 text-xs text-gray-500">{type === "customer" ? "Billed comes from Receivable vouchers; Received from cash, bank and money receipts." : "Billed comes from Payable vouchers; Paid from cash and bank payments."} A negative figure means the balance has turned the other way.</p>

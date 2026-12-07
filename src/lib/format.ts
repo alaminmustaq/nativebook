@@ -3,7 +3,7 @@ import type { Preferences } from "./types";
 const DEFAULT: Preferences = {
   currency_symbol: "৳",
   currency_decimals: 2,
-  date_format: "DD-MMM-YYYY",
+  date_format: "DD/MM/YYYY",
   number_grouping: "international",
   session_timeout_minutes: 30,
 };
@@ -34,14 +34,15 @@ export function formatDate(value: string | null | undefined, prefs: Preferences 
   const mm = String(date.getMonth() + 1).padStart(2, "0");
   const yyyy = String(date.getFullYear());
   switch (prefs.date_format) {
-    case "DD/MM/YYYY":
-      return `${dd}/${mm}/${yyyy}`;
+    case "DD-MMM-YYYY":
+      return `${dd}-${MONTHS[date.getMonth()]}-${yyyy}`;
     case "YYYY-MM-DD":
       return `${yyyy}-${mm}-${dd}`;
     case "MM/DD/YYYY":
       return `${mm}/${dd}/${yyyy}`;
+    case "DD/MM/YYYY":
     default:
-      return `${dd}-${MONTHS[date.getMonth()]}-${yyyy}`;
+      return `${dd}/${mm}/${yyyy}`;
   }
 }
 
@@ -54,4 +55,21 @@ export function formatDateTime(value: string | null | undefined, prefs: Preferen
 
 export function cx(...classes: (string | false | null | undefined)[]): string {
   return classes.filter(Boolean).join(" ");
+}
+export function formatHeaderTimestamp(isoString?: string | null): string {
+  if (!isoString) return "";
+  const d = new Date(isoString);
+  if (Number.isNaN(d.getTime())) return isoString;
+  const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const dayName = days[d.getDay()];
+  const monthName = months[d.getMonth()];
+  const day = d.getDate();
+  const year = d.getFullYear();
+  let hours = d.getHours();
+  const minutes = String(d.getMinutes()).padStart(2, "0");
+  const ampm = hours >= 12 ? "PM" : "AM";
+  hours = hours % 12;
+  hours = hours ? hours : 12;
+  return `${dayName} ${monthName} ${day} ${year} ${hours}:${minutes} ${ampm}`;
 }

@@ -52,6 +52,8 @@ export type FiscalYear = {
   end_date: string;
   status: "open" | "closed";
   is_current: boolean;
+  office_closures_count?: number;
+  total_offices_count?: number;
 };
 
 export type OfficeType = {

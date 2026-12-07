@@ -1,14 +1,15 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { Pencil, Plus, Star } from "lucide-react";
+import { Lock, Pencil, Plus, Star } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { cx, formatDate } from "@/lib/format";
 import { useFiscalYears } from "@/lib/queries";
 import { useSession } from "@/lib/session";
 import type { FiscalYear } from "@/lib/types";
-import { Drawer, ErrorBox, Field, PageHeader, SaveButton, Spinner, StatusBadge, useToast } from "@/components/ui";
+import { DateInput, Drawer, ErrorBox, Field, PageHeader, SaveButton, Spinner, StatusBadge, useToast } from "@/components/ui";
 
 type Form = {
   id: number | null;
@@ -103,7 +104,7 @@ export default function FiscalYearsPage() {
       <PageHeader
         title="Fiscal Years"
         description="New years are proposed from the fiscal year start month and day in Configuration. Year-end close comes with the reports stage."
-        actions={canManage ? <button className="btn btn-primary" onClick={openNew}><Plus size={16} /> New fiscal year</button> : undefined}
+        actions={canManage ? <><Link href="/settings/fiscal-year-closing" className="btn btn-secondary"><Lock size={15} /> Fiscal Year Closing</Link><button className="btn btn-primary" onClick={openNew}><Plus size={16} /> New fiscal year</button></> : undefined}
       />
       <div className="card overflow-x-auto">
         {years.isLoading ? <Spinner /> : years.error ? <div className="p-4"><ErrorBox error={years.error} /></div> : (
@@ -116,7 +117,14 @@ export default function FiscalYearsPage() {
                   <td>{y.label}</td>
                   <td className="tabular">{formatDate(y.start_date, me.preferences)}</td>
                   <td className="tabular">{formatDate(y.end_date, me.preferences)}</td>
-                  <td><StatusBadge status={y.status} /></td>
+                  <td>
+                    <span className="inline-flex items-center gap-1.5">
+                      <StatusBadge status={y.status} />
+                      {y.status === "open" && (y.office_closures_count ?? 0) > 0 && (
+                        <span className="text-xs text-amber-700">({y.office_closures_count}/{y.total_offices_count ?? "?"} closed)</span>
+                      )}
+                    </span>
+                  </td>
                   <td>{y.is_current && <span className="badge bg-brand-700 text-white"><Star size={11} className="mr-1" />Current</span>}</td>
                   <td className="text-right whitespace-nowrap">
                     {canManage && (
@@ -140,12 +148,12 @@ export default function FiscalYearsPage() {
         open={!!form}
         title={form?.id ? "Edit fiscal year" : "New fiscal year"}
         onClose={() => setForm(null)}
-        size="sm"
+        size="md"
         footer={<><button className="btn btn-secondary" onClick={() => setForm(null)}>Cancel</button><SaveButton busy={busy} onClick={save}>{form?.id ? "Save" : "Create"}</SaveButton></>}
       >
         {form && (
-          <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save(); }}>
-            <div className="grid grid-cols-2 gap-4">
+          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save(); }}>
+            <div className="grid grid-cols-2 gap-3">
               <Field label="Code" required error={errors.code} htmlFor="fy-code">
                 <input id="fy-code" className={cx("input", errors.code && "input-error")} maxLength={10} value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} />
               </Field>
@@ -153,10 +161,10 @@ export default function FiscalYearsPage() {
                 <input id="fy-label" className={cx("input", errors.label && "input-error")} maxLength={20} value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} />
               </Field>
               <Field label="Start date" required error={errors.start_date} htmlFor="fy-start">
-                <input id="fy-start" type="date" disabled={isClosedEdit} className={cx("input", errors.start_date && "input-error", isClosedEdit && "bg-gray-50 text-gray-500")} value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} />
+                <DateInput id="fy-start" disabled={isClosedEdit} className={cx(errors.start_date && "input-error", isClosedEdit && "bg-gray-50 text-gray-500")} value={form.start_date} onChange={(v) => setForm({ ...form, start_date: v })} />
               </Field>
               <Field label="End date" required error={errors.end_date} htmlFor="fy-end">
-                <input id="fy-end" type="date" disabled={isClosedEdit} className={cx("input", errors.end_date && "input-error", isClosedEdit && "bg-gray-50 text-gray-500")} value={form.end_date} onChange={(e) => setForm({ ...form, end_date: e.target.value })} />
+                <DateInput id="fy-end" disabled={isClosedEdit} className={cx(errors.end_date && "input-error", isClosedEdit && "bg-gray-50 text-gray-500")} value={form.end_date} onChange={(v) => setForm({ ...form, end_date: v })} />
               </Field>
             </div>
             {isClosedEdit && <p className="text-xs text-gray-500">Closed fiscal years cannot have their start or end dates changed.</p>}

@@ -24,6 +24,7 @@ type Page = { data: Row[]; current_page: number; last_page: number; total: numbe
 export default function AuditLogPage() {
   const { me } = useSession();
   const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState<number | "all">(25);
   const [search, setSearch] = useState("");
   const [term, setTerm] = useState("");
   const [open, setOpen] = useState<number | null>(null);
@@ -31,7 +32,7 @@ export default function AuditLogPage() {
     const t = setTimeout(() => { setTerm(search); setPage(1); }, 350);
     return () => clearTimeout(t);
   }, [search]);
-  const logs = useQuery({ queryKey: ["audit", page, term], queryFn: () => api<Page>("/audit-logs", { query: { page, search: term } }) });
+  const logs = useQuery({ queryKey: ["audit", page, perPage, term], queryFn: () => api<Page>("/audit-logs", { query: { page, per_page: perPage, search: term } }) });
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -43,8 +44,22 @@ export default function AuditLogPage() {
             <input className="input pl-9" placeholder="Search events and values" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search audit log" />
           </div>
           {logs.data && (
-            <div className="flex items-center gap-2 text-sm text-gray-600">
+            <div className="flex flex-wrap items-center gap-2 text-sm text-gray-600">
               <span>{logs.data.total} entries</span>
+              <label className="flex items-center gap-1.5 text-xs text-gray-600">
+                Rows per page
+                <select
+                  className="input h-7 w-20 py-0 text-xs"
+                  value={perPage}
+                  onChange={(e) => {
+                    setPerPage(e.target.value === "all" ? "all" : Number(e.target.value));
+                    setPage(1);
+                  }}
+                >
+                  {[10, 25, 50, 100].map((n) => <option key={n} value={n}>{n}</option>)}
+                  <option value="all">All</option>
+                </select>
+              </label>
               <button className="btn btn-secondary p-1.5" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} aria-label="Previous page"><ChevronLeft size={16} /></button>
               <span>Page {logs.data.current_page} of {logs.data.last_page}</span>
               <button className="btn btn-secondary p-1.5" disabled={page >= logs.data.last_page} onClick={() => setPage((p) => p + 1)} aria-label="Next page"><ChevronRight size={16} /></button>

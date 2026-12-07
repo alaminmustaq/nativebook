@@ -71,7 +71,12 @@ export default function RolesPage() {
       });
       const saved = fresh.find((r) => r.id === result.data.id);
       if (saved) select(saved);
-      await queryClient.invalidateQueries({ queryKey: ["me"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["me"] }),
+        queryClient.invalidateQueries({ queryKey: ["voucher"] }),
+        queryClient.invalidateQueries({ queryKey: ["vouchers"] }),
+      ]);
+      await queryClient.refetchQueries({ queryKey: ["me"] });
       toast.success(`Role "${body.name}" saved.${original && original.users_count ? ` It applies to ${original.users_count} user(s).` : ""}`);
     } catch (e) {
       if (e instanceof ApiError) {

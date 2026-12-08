@@ -9,17 +9,19 @@ import { formatDate, formatDateTime, formatNumber } from "@/lib/format";
 import { useAccounts } from "@/lib/queries";
 import { useSession } from "@/lib/session";
 import { SOURCE_LABEL, today, type Voucher } from "@/lib/vouchers";
+import { VerifyRequestModal } from "./VerifyRequestModal";
 import { VoucherStatus } from "./VoucherStatus";
 
 /** Read-only voucher view with the maker-checker actions (spec 9.6). */
 export function VoucherDetail({ id, scope, onClose, onEdit, onOpen }: { id: number; scope?: "all"; onClose: () => void; onEdit: (v: Voucher) => void; onOpen: (id: number) => void }) {
-  const { me } = useSession();
+  const { me, can: canPermission } = useSession();
   const toast = useToast();
   const queryClient = useQueryClient();
   const accounts = useAccounts();
   const accountById = useMemo(() => new Map((accounts.data ?? []).map((a) => [a.id, a])), [accounts.data]);
   const q = useQuery({ queryKey: ["voucher", id, scope ?? "module"], queryFn: () => api<{ data: Voucher }>(`/vouchers/${id}`, { query: scope ? { scope } : undefined }).then((r) => r.data), staleTime: 0 });
   const [action, setAction] = useState<"verify" | "reject" | "reverse" | "delete" | null>(null);
+  const [verifyRequestOpen, setVerifyRequestOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [date, setDate] = useState(today());
   const [error, setError] = useState<string | null>(null);
@@ -64,6 +66,7 @@ export function VoucherDetail({ id, scope, onClose, onEdit, onOpen }: { id: numb
   const credit = (v?.lines ?? []).reduce((s, l) => s + l.credit, 0);
   const narration = v?.narration || v?.remarks || Array.from(new Set((v?.lines ?? []).map((l) => l.narration?.trim()).filter(Boolean))).join("; ");
   const can = v?.can;
+  const canDynamicVerification = canPermission("vouchers.dynamic_verification");
   const hasOuterTransaction = Boolean(v?.outer_transaction_id);
 
   return (
@@ -76,6 +79,7 @@ export function VoucherDetail({ id, scope, onClose, onEdit, onOpen }: { id: numb
           {v && can?.edit && !hasOuterTransaction && <button className="btn btn-secondary" onClick={() => onEdit(v)}><Pencil size={15} /> Edit</button>}
           {v && can?.reject && <button className="btn btn-danger" onClick={() => setAction("reject")}><XCircle size={15} /> Reject</button>}
           {v && can?.verify && <button className="btn btn-primary" onClick={() => setAction("verify")}><CheckCircle2 size={15} /> Verify</button>}
+          {v && v.status === "draft" && canDynamicVerification && <button type="button" className="btn btn-primary" onClick={() => setVerifyRequestOpen(true)}><CheckCircle2 size={15} /> Verify Req</button>}
           {v && can?.reverse && <button className="btn btn-secondary" onClick={() => setAction("reverse")}><RotateCcw size={15} /> Reverse</button>}
         </>
       )}>
@@ -198,6 +202,21 @@ export function VoucherDetail({ id, scope, onClose, onEdit, onOpen }: { id: numb
             {error && <p className="text-sm text-red-600" role="alert">{error}</p>}
           </div>
         }
+      />
+
+      <VerifyRequestModal
+        open={verifyRequestOpen && v?.status === "draft" && canDynamicVerification}
+        voucherId={v?.id}
+        voucherNo={v?.voucher_no}
+        scope={scope}
+        onClose={() => setVerifyRequestOpen(false)}
+        onConfirm={(assigned) => {
+          setVerifyRequestOpen(false);
+          const names = assigned
+            .map((u, i) => `${i + 1}. ${u.name}${u.finalApproval ? " (Final)" : ""}`)
+            .join(", ");
+          toast.success(`Verify request assigned: ${names}`);
+        }}
       />
     </Drawer>
   );

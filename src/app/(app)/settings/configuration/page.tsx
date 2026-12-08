@@ -1,23 +1,45 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ImageUp, RotateCcw, Trash2 } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Database, ImageUp, RotateCcw, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { cx } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import type { SettingItem } from "@/lib/types";
-import { ErrorBox, PageHeader, SaveButton, Spinner, useToast } from "@/components/ui";
+import { ConfirmDialog, ErrorBox, PageHeader, SaveButton, Spinner, useToast } from "@/components/ui";
 
 type Scope = "organization" | "platform";
 
 export default function ConfigurationPage() {
-  const { me } = useSession();
+  const { me, can } = useSession();
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const canManage = can("settings.configuration.manage");
   const [scope, setScope] = useState<Scope>("organization");
+  const [confirmMigrate, setConfirmMigrate] = useState(false);
+
   const settings = useQuery({
     queryKey: ["configuration", scope],
     queryFn: () => api<{ data: SettingItem[] }>("/settings/configuration", { query: { scope: scope === "platform" ? "platform" : undefined } }).then((r) => r.data),
   });
+
+  const runMigration = useMutation({
+    mutationFn: () =>
+      api<{ message: string; output: string }>("/settings/configuration/migrations/run", {
+        method: "POST",
+      }),
+    onSuccess: (res) => {
+      setConfirmMigrate(false);
+      queryClient.invalidateQueries({ queryKey: ["me"] });
+      toast.success(res.message);
+    },
+    onError: (err) => {
+      setConfirmMigrate(false);
+      toast.error(err instanceof ApiError ? err.message : "Failed to run migrations.");
+    },
+  });
+
   const groups = useMemo(() => {
     const map = new Map<string, SettingItem[]>();
     for (const item of settings.data ?? []) {
@@ -39,15 +61,28 @@ export default function ConfigurationPage() {
             : "Platform settings apply to every organization that has not set its own value, and to the sign-in page."
         }
         actions={
-          me.user.is_super_admin && (
-            <div className="inline-flex rounded-md border border-gray-300 bg-white p-0.5" role="tablist">
-              {(["organization", "platform"] as Scope[]).map((s) => (
-                <button key={s} role="tab" aria-selected={scope === s} className={cx("rounded px-3 py-1.5 text-sm", scope === s ? "bg-brand-700 text-white" : "text-gray-700")} onClick={() => setScope(s)}>
-                  {s === "organization" ? "This organization" : "Platform"}
-                </button>
-              ))}
-            </div>
-          )
+          <div className="flex flex-wrap items-center gap-2">
+            {canManage && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={runMigration.isPending}
+                onClick={() => setConfirmMigrate(true)}
+              >
+                <Database size={16} />
+                <span>{runMigration.isPending ? "Running..." : "Run Migration"}</span>
+              </button>
+            )}
+            {me.user.is_super_admin && (
+              <div className="inline-flex rounded-md border border-gray-300 bg-white p-0.5" role="tablist">
+                {(["organization", "platform"] as Scope[]).map((s) => (
+                  <button key={s} role="tab" aria-selected={scope === s} className={cx("rounded px-3 py-1.5 text-sm", scope === s ? "bg-brand-700 text-white" : "text-gray-700")} onClick={() => setScope(s)}>
+                    {s === "organization" ? "This organization" : "Platform"}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         }
       />
       {settings.isLoading ? (
@@ -78,6 +113,18 @@ export default function ConfigurationPage() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirmMigrate}
+        busy={runMigration.isPending}
+        title="Run database migrations?"
+        message="This will run any pending database migrations now."
+        confirmLabel="Run Migration"
+        onCancel={() => {
+          if (!runMigration.isPending) setConfirmMigrate(false);
+        }}
+        onConfirm={() => runMigration.mutate()}
+      />
     </div>
   );
 }

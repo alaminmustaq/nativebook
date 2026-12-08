@@ -3,14 +3,15 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  BookOpen, Building2, ChevronDown, CircleHelp, FileBarChart, FileSpreadsheet, FolderTree, Gauge, KeyRound, LayoutGrid, Lock, LogOut,
+  Bell, BookOpen, Building2, CheckCheck, ChevronDown, CircleHelp, FileBarChart, FileSpreadsheet, FolderTree, Gauge, KeyRound, LayoutGrid, Lock, LogOut,
   Menu, Scale, Shield, TrendingUp, Users, CalendarRange, History, SlidersHorizontal, ArrowDownToLine, ArrowUpFromLine,
-  ArrowLeftRight, Upload, Landmark, Database, Layers,
+  ArrowLeftRight, Upload, Landmark, Database, Layers, ShieldCheck,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import { cx } from "@/lib/format";
+import { approvalTargetHref, type ApprovalSummaryPayload } from "@/lib/approvals";
+import { cx, formatDateTime } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { BrandMark } from "./BrandMark";
 import { ChangePasswordDrawer } from "./ChangePasswordDrawer";
@@ -33,6 +34,7 @@ export const NAV: NavGroup[] = [
       // { label: "Transaction Entry", href: "/transactions/vouchers", icon: FilePlus2, permission: "transactions.all.view" },
       { label: "All Transactions", href: "/transactions/all", icon: History, permission: "transactions.all.view" },
       { label: "Transaction Data Upload", href: "/transactions/upload", icon: Upload, permission: "transactions.upload.view" },
+      { label: "Voucher Approvals", href: "/approval-use", icon: ShieldCheck, permission: "vouchers.dynamic_verification" },
       // { label: "Customer and Supplier Ledgers", href: "/ledgers", icon: Contact, permission: "reports.view" },
     ],
   },
@@ -98,7 +100,7 @@ export function useNav() {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { me } = useSession();
+  const { me, can } = useSession();
   const nav = useNav();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -112,9 +114,41 @@ export function AppShell({ children }: { children: ReactNode }) {
     const active = nav.find((g) => g.label && g.items.some((i) => isNavItemActive(i.href, pathname, reportParam)));
     return active?.label ?? "Operations";
   });
-  const [menu, setMenu] = useState<"user" | "help" | null>(null);
+  const [menu, setMenu] = useState<"user" | "help" | "notifications" | null>(null);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const branding = me.branding;
+
+  const canDynamicVerification = can("vouchers.dynamic_verification");
+  const seenStorageKey = `acct_notif_seen_${me.organization?.id ?? 0}_${me.user.id}`;
+  const [seenNotificationId, setSeenNotificationId] = useState<number>(0);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const raw = window.localStorage.getItem(seenStorageKey);
+    const parsed = raw ? Number(raw) : 0;
+    setSeenNotificationId(Number.isFinite(parsed) ? parsed : 0);
+  }, [seenStorageKey]);
+
+  const approvalSummary = useQuery({
+    queryKey: ["approval-summary", me.organization?.id ?? 0, me.user.id],
+    queryFn: () => api<{ data: ApprovalSummaryPayload }>("/approval-use/summary").then((r) => r.data),
+    enabled: canDynamicVerification && Boolean(me.organization),
+    refetchInterval: 30_000,
+  });
+
+  const notifications = approvalSummary.data?.notifications ?? [];
+  const myPendingCount = approvalSummary.data?.counts.my_pending ?? 0;
+  const unreadFeedCount = notifications.filter((n) => n.id > seenNotificationId).length;
+  const bellBadgeCount = Math.max(myPendingCount, unreadFeedCount);
+
+  function markNotificationsSeen(targetId?: number) {
+    const latestId = targetId ?? (notifications[0]?.id ?? 0);
+    if (latestId <= seenNotificationId) return;
+    setSeenNotificationId(latestId);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(seenStorageKey, String(latestId));
+    }
+  }
 
   const current = nav.flatMap((g) => g.items).find((i) => isNavItemActive(i.href, pathname, reportParam));
   useEffect(() => {
@@ -208,6 +242,11 @@ export function AppShell({ children }: { children: ReactNode }) {
                           className={cx("shrink-0", active ? "text-brand-700" : isChildIndented ? "text-gray-400" : undefined)}
                         />
                         {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
+                        {!collapsed && item.href === "/approval-use" && myPendingCount > 0 && (
+                          <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800 tabular">
+                            {myPendingCount}
+                          </span>
+                        )}
                         {!collapsed && item.later && <span className="badge bg-gray-100 text-[10px] text-gray-500">{item.later}</span>}
                       </>
                     );
@@ -299,6 +338,105 @@ export function AppShell({ children }: { children: ReactNode }) {
             )
           )}
 
+          {canDynamicVerification && me.organization && (
+            <div className="relative">
+              <button
+                type="button"
+                className="relative flex items-center justify-center rounded-md p-2 hover:bg-white/10"
+                onClick={() => setMenu(menu === "notifications" ? null : "notifications")}
+                aria-label="Notifications"
+                title="Approval notifications"
+              >
+                <Bell size={19} />
+                {bellBadgeCount > 0 && (
+                  <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 text-[10px] font-bold text-gray-900 tabular shadow-xs">
+                    {bellBadgeCount > 99 ? "99+" : bellBadgeCount}
+                  </span>
+                )}
+              </button>
+              {menu === "notifications" && (
+                <Dropdown onClose={() => setMenu(null)} widthClass="w-80 sm:w-96">
+                  <div className="flex items-center justify-between border-b border-gray-100 px-3 py-2">
+                    <div>
+                      <p className="text-sm font-semibold text-gray-900">Notifications</p>
+                      <p className="text-[11px] text-gray-500">
+                        {myPendingCount > 0
+                          ? `${myPendingCount} pending your approval`
+                          : "No pending approvals"}
+                      </p>
+                    </div>
+                    {unreadFeedCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => markNotificationsSeen()}
+                        className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-50"
+                      >
+                        <CheckCheck size={13} /> Mark read
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="max-h-80 overflow-y-auto divide-y divide-gray-100">
+                    {approvalSummary.isLoading ? (
+                      <p className="px-3 py-4 text-center text-xs text-gray-500">Loading notifications...</p>
+                    ) : notifications.length === 0 ? (
+                      <p className="px-3 py-6 text-center text-xs text-gray-500">No approval notifications yet.</p>
+                    ) : (
+                      notifications.map((n) => {
+                        const isUnread = n.id > seenNotificationId;
+                        const href = approvalTargetHref(n, can);
+                        return (
+                          <button
+                            key={n.id}
+                            type="button"
+                            onClick={() => {
+                              markNotificationsSeen(n.id);
+                              setMenu(null);
+                              router.push(href);
+                            }}
+                            className={cx(
+                              "flex w-full flex-col gap-0.5 px-3 py-2.5 text-left transition hover:bg-gray-50",
+                              (isUnread || n.is_my_turn) && "bg-amber-50/40",
+                            )}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-medium text-gray-900">{n.message}</span>
+                              {(isUnread || n.is_my_turn) && (
+                                <span
+                                  className={cx(
+                                    "h-2 w-2 shrink-0 rounded-full",
+                                    n.is_my_turn ? "bg-amber-500" : "bg-brand-600",
+                                  )}
+                                />
+                              )}
+                            </div>
+                            {n.remarks && (
+                              <p className="line-clamp-1 text-[11px] text-gray-600">{n.remarks}</p>
+                            )}
+                            <div className="flex items-center justify-between text-[11px] text-gray-400">
+                              <span className="capitalize">{n.action.replace("_", " ")}</span>
+                              {n.created_at && <span>{formatDateTime(n.created_at, me.preferences)}</span>}
+                            </div>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  <div className="border-t border-gray-100 bg-gray-50 px-3 py-2 text-center">
+                    <Link
+                      href="/approval-use"
+                      onClick={() => setMenu(null)}
+                      className="text-xs font-medium text-brand-700 hover:underline"
+                    >
+                      Open Voucher Approvals
+                    </Link>
+                  </div>
+                </Dropdown>
+              )}
+            </div>
+          )}
+
           <div className="relative">
             <button className="flex items-center gap-1 rounded-md p-2 hover:bg-white/10" onClick={() => setMenu(menu === "help" ? null : "help")} aria-label="Help">
               <CircleHelp size={19} />
@@ -387,7 +525,15 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 }
 
-function Dropdown({ children, onClose }: { children: ReactNode; onClose: () => void }) {
+function Dropdown({
+  children,
+  onClose,
+  widthClass = "w-64",
+}: {
+  children: ReactNode;
+  onClose: () => void;
+  widthClass?: string;
+}) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -396,7 +542,12 @@ function Dropdown({ children, onClose }: { children: ReactNode; onClose: () => v
   return (
     <>
       <div className="fixed inset-0 z-30" onClick={onClose} />
-      <div className="absolute right-0 z-40 mt-1 w-64 overflow-hidden rounded-md border border-gray-200 bg-white py-1 text-gray-800 shadow-lg">
+      <div
+        className={cx(
+          "absolute right-0 z-40 mt-1 overflow-hidden rounded-md border border-gray-200 bg-white py-1 text-gray-800 shadow-lg",
+          widthClass,
+        )}
+      >
         {children}
       </div>
     </>

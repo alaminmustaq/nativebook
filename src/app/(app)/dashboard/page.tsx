@@ -1,13 +1,14 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Banknote, HandCoins, Landmark, Receipt, Wallet } from "lucide-react";
-import { api } from "@/lib/api";
+import { Banknote, HandCoins, Landmark, Receipt, ShieldCheck, Wallet } from "lucide-react";
 import Link from "next/link";
-import { formatAmount, formatDate, formatNumber } from "@/lib/format";
-import type { Page, Voucher } from "@/lib/vouchers";
-import { useSession } from "@/lib/session";
 import { ErrorBox, PageHeader, Spinner } from "@/components/ui";
+import { api } from "@/lib/api";
+import { approvalTargetHref, type ApprovalSummaryPayload } from "@/lib/approvals";
+import { cx, formatAmount, formatDate, formatNumber } from "@/lib/format";
+import { useSession } from "@/lib/session";
+import { SOURCE_LABEL, type Page, type Voucher } from "@/lib/vouchers";
 
 type AccountChild = {
   id: number;
@@ -46,7 +47,12 @@ export default function DashboardPage() {
   const office = me.offices.find((o) => o.id === me.office_id);
 
   if (!can("dashboard.view")) {
-    return <PageHeader title={`Welcome, ${me.user.name}`} description="Use the menu on the left to get started." />;
+    return (
+      <div className="mx-auto max-w-6xl space-y-6">
+        <PageHeader title={`Welcome, ${me.user.name}`} description="Use the menu on the left to get started." />
+        {can("vouchers.dynamic_verification") && <ApprovalStatusSection />}
+      </div>
+    );
   }
 
   const visibleCards = (kpis.data?.cards ?? []).filter((card) => !HIDDEN_CARD_KEYS.has(card.key));
@@ -141,6 +147,7 @@ export default function DashboardPage() {
           <p className="mt-4 text-xs text-gray-500">
             Figures are opening balances for the current fiscal year plus verified vouchers. Drafts count once another person verifies them.
           </p>
+          {can("vouchers.dynamic_verification") && <ApprovalStatusSection />}
           {(can("transactions.receive.view") || can("transactions.payment.view") || can("transactions.transfer.view") || can("transactions.all.view")) && <PendingVouchers />}
         </>
       )}
@@ -175,6 +182,121 @@ function PendingVouchers() {
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+function requestStatusBadge(status: string, isMyTurn: boolean) {
+  if (isMyTurn) {
+    return { label: "Action Needed", cls: "bg-amber-100 text-amber-800" };
+  }
+  switch (status) {
+    case "pending":
+      return { label: "Pending", cls: "bg-blue-50 text-blue-700" };
+    case "in_progress":
+      return { label: "In Progress", cls: "bg-indigo-50 text-indigo-700" };
+    case "approved":
+      return { label: "Approved", cls: "bg-emerald-50 text-emerald-700" };
+    case "rejected":
+      return { label: "Rejected", cls: "bg-red-50 text-red-700" };
+    case "cancelled":
+      return { label: "Cancelled", cls: "bg-gray-100 text-gray-600" };
+    default:
+      return { label: status, cls: "bg-gray-100 text-gray-700" };
+  }
+}
+
+function ApprovalStatusSection() {
+  const { me, can } = useSession();
+  const q = useQuery({
+    queryKey: ["approval-summary", me.organization?.id ?? 0, me.user.id],
+    queryFn: () => api<{ data: ApprovalSummaryPayload }>("/approval-use/summary").then((r) => r.data),
+    enabled: Boolean(me.organization),
+  });
+
+  if (q.isLoading) {
+    return (
+      <section className="card mt-6 p-5">
+        <Spinner />
+      </section>
+    );
+  }
+  if (q.error || !q.data) return null;
+
+  const { recent_requests } = q.data;
+
+  return (
+    <section className="card mt-6 overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 bg-gray-50/75 px-4 py-3">
+        <div className="flex items-center gap-2">
+          <span className="rounded-md bg-brand-50 p-1.5 text-brand-700">
+            <ShieldCheck size={17} />
+          </span>
+          <div>
+            <h2 className="text-sm font-semibold text-gray-900">Voucher Verification Status</h2>
+            <p className="text-xs text-gray-500">Live status of your assigned approvals and submitted verify requests.</p>
+          </div>
+        </div>
+        <Link href="/approval-use" className="text-xs font-medium text-brand-700 hover:underline">
+          Open Voucher Approvals →
+        </Link>
+      </div>
+
+      {recent_requests.length === 0 ? (
+        <p className="px-4 py-6 text-center text-xs text-gray-500">
+          No dynamic verification requests found yet.
+        </p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="table-base">
+            <thead>
+              <tr>
+                <th>Voucher</th>
+                <th>Date</th>
+                <th>Type</th>
+                <th className="text-right">Amount</th>
+                <th>Sequence</th>
+                <th>Status</th>
+                <th className="text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {recent_requests.map((r) => {
+                const badge = requestStatusBadge(r.request_status, r.is_my_turn);
+                const href = approvalTargetHref(r, can);
+                return (
+                  <tr key={r.id} className="hover:bg-gray-50/80">
+                    <td className="font-medium text-brand-800 tabular whitespace-nowrap">{r.voucher_no}</td>
+                    <td className="text-gray-600 whitespace-nowrap">{formatDate(r.voucher_date, me.preferences)}</td>
+                    <td className="text-gray-700">{SOURCE_LABEL[r.source] ?? r.source}</td>
+                    <td className="text-right font-medium text-gray-900 tabular whitespace-nowrap">
+                      {formatNumber(r.amount, me.preferences)}
+                    </td>
+                    <td className="text-xs text-gray-600">
+                      <span className="font-medium text-gray-800 tabular">
+                        Step {r.current_step}/{r.total_steps}
+                      </span>
+                      {r.current_assignee && (
+                        <span className="text-gray-500"> · {r.current_assignee}</span>
+                      )}
+                    </td>
+                    <td>
+                      <span className={cx("badge text-[11px] font-medium", badge.cls)}>
+                        {badge.label}
+                      </span>
+                    </td>
+                    <td className="text-right whitespace-nowrap">
+                      <Link href={href} className="text-xs font-medium text-brand-700 hover:underline">
+                        {r.is_my_turn ? "Review" : "View"}
+                      </Link>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
     </section>
   );
 }
